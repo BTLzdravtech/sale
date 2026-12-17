@@ -63,6 +63,16 @@ class ResConfigSettings(models.TransientModel):
         "Show Delivery Date in Quotations report and online budget",
         implied_group="sale_ux.group_delivery_date_on_report_online",
     )
+    group_lost_qty = fields.Boolean(
+        "Register unsold quantities",
+        implied_group="sale_ux.group_lost_qty",
+    )
+    restrict_shipping_address = fields.Boolean(
+        string="Restrict delivery address to the customer",
+        config_parameter="sale_ux.restrict_shipping_address",
+        help="Offer only the addresses of the customer (and of its parent company) when choosing the "
+        "delivery address on a sales order.",
+    )
 
     def get_values(self):
         res = super(ResConfigSettings, self).get_values()

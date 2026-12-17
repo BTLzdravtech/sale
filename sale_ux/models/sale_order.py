@@ -24,7 +24,7 @@ class SaleOrder(models.Model):
             )
         return super().unlink()
 
-    internal_notes = fields.Html()
+    internal_notes = fields.Html(groups="base.group_user")
     payment_term_id = fields.Many2one(
         tracking=True,
     )
@@ -46,6 +46,10 @@ class SaleOrder(models.Model):
         store=True,
         compute_sudo=True,
     )
+    partner_shipping_domain = fields.Binary(
+        compute="_compute_partner_shipping_domain",
+        help="Domain applied to the delivery address field on the order form.",
+    )
     amount_uninvoiced = fields.Monetary(
         string="Un-invoiced",
         compute="_compute_amount_uninvoiced",
@@ -55,6 +59,16 @@ class SaleOrder(models.Model):
         help="Total amount available for invoicing according to the invoice policy for each sale order line."
         "Down payments are not included in this calculation."
     )
+
+    @api.depends("commercial_partner_id", "company_id")
+    def _compute_partner_shipping_domain(self):
+        restrict = self.env["ir.config_parameter"].sudo().get_param("sale_ux.restrict_shipping_address") == "True"
+        for order in self:
+            # the view domain replaces the one of the field, so check_company goes here
+            domain = list(self.env["res.partner"]._check_company_domain(order.company_id))
+            if restrict and order.commercial_partner_id:
+                domain.append(("id", "child_of", order.commercial_partner_id.id))
+            order.partner_shipping_domain = domain
 
     @api.depends("invoice_ids.state", "currency_id", "amount_total")
     def _compute_amount_uninvoiced(self):
@@ -151,7 +165,9 @@ class SaleOrder(models.Model):
             )
 
     def action_cancel(self):
-        self._check_cancel_allowed()
+        # already cancelled orders are skipped: the standard mass cancel wizard passes the
+        # whole selection through here, and some of them were cancelled by the old path
+        self.filtered(lambda order: order.state != "cancel")._check_cancel_allowed()
         if any(order.locked for order in self):
             return self._action_cancel()
         else:
@@ -358,3 +374,8 @@ class SaleOrder(models.Model):
             if product.product_tmpl_id.only_packagings and product.uom_ids:
                 res[product.id]["uomDisplayName"] = product.uom_ids[0].display_name
         return res
+
+    def _get_order_lines_to_report(self):
+        """Unsold lines are internal information: they show up neither on the printed
+        quotation nor on the portal. This hook feeds both."""
+        return super()._get_order_lines_to_report().filtered("is_sold")
